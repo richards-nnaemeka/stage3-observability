@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - nginx_logs:/var/log/nginx
+    depends_on:
+      - blue
+      - green
+    restart: unless-stopped
+
+  blue:
+    build:
+      context: .
+      dockerfile: Dockerfile.blue
+    environment:
+      - APP_COLOR=blue
+      - RELEASE_ID=blue-v1.0.0
+    restart: unless-stopped
+    labels:
+      - "app.pool=blue"
+
+  green:
+    build:
+      context: .
+      dockerfile: Dockerfile.green
+    environment:
+      - APP_COLOR=green
+      - RELEASE_ID=green-v1.0.0
+    restart: unless-stopped
+    labels:
+      - "app.pool=green"
+
+  alert_watcher:
+    build: 
+      context: .
+      dockerfile: Dockerfile.watcher
+    volumes:
+      - nginx_logs:/var/log/nginx:ro
+    environment:
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL}
+      - ERROR_RATE_THRESHOLD=${ERROR_RATE_THRESHOLD:-2}
+      - WINDOW_SIZE=${WINDOW_SIZE:-200}
+      - ALERT_COOLDOWN_SEC=${ALERT_COOLDOWN_SEC:-300}
+      - ACTIVE_POOL=${ACTIVE_POOL:-blue}
+    restart: unless-stopped
+    depends_on:
+      - nginx
+
+volumes:
+  nginx_logs:

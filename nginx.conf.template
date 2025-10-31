@@ -1,0 +1,56 @@
+worker_processes auto;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/oct-stream;
+
+    # Custom log format with pool, release, and upstream info
+    log_format custom_log '[$time_local] $remote_addr - $remote_user '
+                         '"$request" $status $body_bytes_sent '
+                         '"$http_referer" "$http_user_agent" '
+                         '"$http_x_app_pool" "$http_x_release_id" '
+                         '$upstream_status $upstream_addr '
+                         '$request_time $upstream_response_time';
+
+    access_log /var/log/nginx/access.log custom_log;
+    error_log /var/log/nginx/error.log warn;
+
+    upstream blue_pool {
+        server blue:8080;
+    }
+
+    upstream green_pool {
+        server green:8080;
+    }
+
+    server {
+        listen 80;
+        
+        # Health check endpoint
+        location /health {
+            access_log off;
+            return 200 "healthy\n";
+            add_header Content-Type text/plain;
+        }
+
+        # Main proxy configuration
+        location / {
+            # Set active pool based on environment variable
+            set $active_pool "${ACTIVE_POOL}_pool";
+            
+            proxy_pass http://$active_pool;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            
+            # Pass through pool and release headers
+            proxy_set_header X-App-Pool $upstream_http_x_app_pool;
+            proxy_set_header X-Release-Id $upstream_http_x_release_id;
+        }
+    }
+}
